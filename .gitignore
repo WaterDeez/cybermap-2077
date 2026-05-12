@@ -1,0 +1,10 @@
+node_modules/
+.DS_Store
+
+# API keys & credentials — never commit
+*.sk
+.env
+.env.*
+www/config.js
+
+CLAUDE.md

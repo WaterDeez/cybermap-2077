@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CyberCoast</string>
+    <string name="title_activity_main">CyberCoast</string>
+    <string name="package_name">net.rouzbehi.app.cybercity</string>
+    <string name="custom_url_scheme">net.rouzbehi.app.cybercity</string>
+</resources>

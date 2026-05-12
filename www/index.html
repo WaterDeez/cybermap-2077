@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>CyberCoast</title>
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css" rel="stylesheet" />
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #050C14; }
+    #map { width: 100%; height: 100%; }
+
+    /* GPS lock button */
+    #gps-btn {
+      position: absolute;
+      bottom: 24px;
+      right: 24px;
+      z-index: 10;
+      width: 48px;
+      height: 48px;
+      border: 2px solid #00E5FF;
+      border-radius: 50%;
+      background: rgba(5, 12, 20, 0.85);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #gps-btn svg { width: 24px; height: 24px; fill: #00E5FF; }
+    #gps-btn.active { border-color: #FFE600; }
+    #gps-btn.active svg { fill: #FFE600; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <button id="gps-btn" title="Center on GPS">
+    <svg viewBox="0 0 24 24"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>
+  </button>
+
+  <script type="module">
+    import { loadCyberpunkIcons } from './cp2077-icons.js';
+    import { MAPBOX_TOKEN } from './config.js';
+
+    mapboxgl.accessToken = MAPBOX_TOKEN;
+
+    // Default center: Hope Island, Gold Coast
+    const DEFAULT_CENTER = [153.3700, -27.8670];
+    const DEFAULT_ZOOM = 11;
+
+    const map = new mapboxgl.Map({
+      container: 'map',
+      style: './cyberpunk2077-mapbox-style.json',
+      center: DEFAULT_CENTER,
+      zoom: DEFAULT_ZOOM,
+      pitch: 45,
+      bearing: 0,
+      antialias: true,
+    });
+
+    // ── Load CP2077 icons + district layers ──
+    map.on('load', async () => {
+      await loadCyberpunkIcons(map);
+
+      // Fetch district GeoJSON
+      const res = await fetch('./gc-districts.geojson');
+      const districts = await res.json();
+
+      // Split districts vs sub-districts
+      const mainDistricts = {
+        type: 'FeatureCollection',
+        features: districts.features.filter(f => !f.properties.subdistrict)
+      };
+      const subDistricts = {
+        type: 'FeatureCollection',
+        features: districts.features.filter(f => f.properties.subdistrict)
+      };
+
+      map.addSource('districts', { type: 'geojson', data: mainDistricts });
+      map.addSource('subdistricts', { type: 'geojson', data: subDistricts });
+
+      // ── Main district layers ──
+
+      // District fill — very subtle tinted overlay
+      map.addLayer({
+        id: 'district-fill',
+        type: 'fill',
+        source: 'districts',
+        paint: {
+          'fill-color': ['get', 'color'],
+          'fill-opacity': [
+            'interpolate', ['linear'], ['zoom'],
+            8, 0.10,
+            13, 0.05,
+            16, 0.02
+          ]
+        }
+      }, 'road-tunnel-minor');
+
+      // District border glow (wide, blurred)
+      map.addLayer({
+        id: 'district-border-glow',
+        type: 'line',
+        source: 'districts',
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': [
+            'interpolate', ['linear'], ['zoom'],
+            8, 6,
+            14, 14,
+            18, 20
+          ],
+          'line-blur': [
+            'interpolate', ['linear'], ['zoom'],
+            8, 4,
+            14, 10,
+            18, 16
+          ],
+          'line-opacity': [
+            'interpolate', ['linear'], ['zoom'],
+            8, 0.25,
+            14, 0.15,
+            18, 0.1
+          ]
+        }
+      }, 'road-tunnel-minor');
+
+      // District border line (sharp neon edge)
+      map.addLayer({
+        id: 'district-border',
+        type: 'line',
+        source: 'districts',
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': [
+            'interpolate', ['linear'], ['zoom'],
+            8, 1.5,
+            14, 2.5,
+            18, 3
+          ],
+          'line-opacity': [
+            'interpolate', ['linear'], ['zoom'],
+            8, 0.7,
+            14, 0.5,
+            18, 0.35
+          ]
+        }
+      }, 'road-tunnel-minor');
+
+      // ── Sub-district layers (Japantown, etc.) ──
+
+      // Sub-district fill — slightly more visible than main
+      map.addLayer({
+        id: 'subdistrict-fill',
+        type: 'fill',
+        source: 'subdistricts',
+        paint: {
+          'fill-color': ['get', 'color'],
+          'fill-opacity': [
+            'interpolate', ['linear'], ['zoom'],
+            10, 0.06,
+            14, 0.03,
+            16, 0.01
+          ]
+        }
+      }, 'road-tunnel-minor');
+
+      // Sub-district border — dashed neon line
+      map.addLayer({
+        id: 'subdistrict-border',
+        type: 'line',
+        source: 'subdistricts',
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': [
+            'interpolate', ['linear'], ['zoom'],
+            10, 1.5,
+            14, 2,
+            18, 2.5
+          ],
+          'line-dasharray': [4, 3],
+          'line-opacity': [
+            'interpolate', ['linear'], ['zoom'],
+            10, 0.6,
+            14, 0.4,
+            18, 0.25
+          ]
+        }
+      }, 'road-tunnel-minor');
+
+      // ── Label + icon placement for all districts ──
+
+      const labelPoints = {
+        type: 'FeatureCollection',
+        features: districts.features
+          .filter(f => !f.properties.subdistrict)
+          .map(f => ({
+            type: 'Feature',
+            properties: f.properties,
+            geometry: {
+              type: 'Point',
+              coordinates: [f.properties.labelLng, f.properties.labelLat]
+            }
+          }))
+      };
+
+      const subLabelPoints = {
+        type: 'FeatureCollection',
+        features: districts.features
+          .filter(f => f.properties.subdistrict)
+          .map(f => ({
+            type: 'Feature',
+            properties: f.properties,
+            geometry: {
+              type: 'Point',
+              coordinates: [f.properties.labelLng, f.properties.labelLat]
+            }
+          }))
+      };
+
+      map.addSource('district-labels', { type: 'geojson', data: labelPoints });
+      map.addSource('subdistrict-labels', { type: 'geojson', data: subLabelPoints });
+
+      // District icon
+      map.addLayer({
+        id: 'district-icon',
+        type: 'symbol',
+        source: 'district-labels',
+        minzoom: 9,
+        maxzoom: 14,
+        layout: {
+          'icon-image': ['get', 'icon'],
+          'icon-size': [
+            'interpolate', ['linear'], ['zoom'],
+            9, 0.35,
+            12, 0.55,
+            14, 0.45
+          ],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        }
+      });
+
+      // District name label
+      map.addLayer({
+        id: 'district-label',
+        type: 'symbol',
+        source: 'district-labels',
+        minzoom: 9,
+        maxzoom: 14,
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-font': ['DIN Offc Pro Bold', 'Arial Unicode MS Bold'],
+          'text-size': [
+            'interpolate', ['linear'], ['zoom'],
+            9, 11,
+            12, 16,
+            14, 14
+          ],
+          'text-offset': [0, 2.8],
+          'text-anchor': 'top',
+          'text-letter-spacing': 0.2,
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: {
+          'text-color': ['get', 'color'],
+          'text-halo-color': '#050C14',
+          'text-halo-width': 2,
+          'text-halo-blur': 1,
+        }
+      });
+
+      // Sub-district name label (smaller, italic feel via letter spacing)
+      map.addLayer({
+        id: 'subdistrict-label',
+        type: 'symbol',
+        source: 'subdistrict-labels',
+        minzoom: 11,
+        maxzoom: 15,
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-font': ['DIN Offc Pro Medium', 'Arial Unicode MS Regular'],
+          'text-size': [
+            'interpolate', ['linear'], ['zoom'],
+            11, 10,
+            13, 13,
+            15, 12
+          ],
+          'text-letter-spacing': 0.15,
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: {
+          'text-color': ['get', 'color'],
+          'text-halo-color': '#050C14',
+          'text-halo-width': 1.5,
+          'text-halo-blur': 1,
+        }
+      });
+    });
+
+    // ── GPS tracking ──
+    let watchId = null;
+    let gpsLocked = false;
+    let userMarker = null;
+
+    const gpsBtn = document.getElementById('gps-btn');
+
+    function createUserMarker() {
+      const el = document.createElement('div');
+      el.style.cssText = `
+        width: 18px; height: 18px;
+        background: #00E5FF;
+        border: 3px solid #FFE600;
+        border-radius: 50%;
+        box-shadow: 0 0 12px #00E5FF, 0 0 24px rgba(0, 229, 255, 0.4);
+      `;
+      return new mapboxgl.Marker({ element: el });
+    }
+
+    function onPosition(pos) {
+      const { longitude, latitude } = pos.coords;
+      if (!userMarker) {
+        userMarker = createUserMarker().setLngLat([longitude, latitude]).addTo(map);
+      } else {
+        userMarker.setLngLat([longitude, latitude]);
+      }
+      if (gpsLocked) {
+        map.easeTo({ center: [longitude, latitude], duration: 500 });
+      }
+    }
+
+    function onPositionError(err) {
+      console.warn('[GPS]', err.message);
+    }
+
+    gpsBtn.addEventListener('click', () => {
+      if (gpsLocked) {
+        gpsLocked = false;
+        gpsBtn.classList.remove('active');
+      } else {
+        gpsLocked = true;
+        gpsBtn.classList.add('active');
+        if (!watchId) {
+          watchId = navigator.geolocation.watchPosition(onPosition, onPositionError, {
+            enableHighAccuracy: true,
+            maximumAge: 2000,
+          });
+        }
+        // Immediately center if we already have a position
+        if (userMarker) {
+          map.easeTo({ center: userMarker.getLngLat(), duration: 500 });
+        }
+      }
+    });
+
+    // Start watching GPS immediately (marker shows even when not locked)
+    if ('geolocation' in navigator) {
+      watchId = navigator.geolocation.watchPosition(onPosition, onPositionError, {
+        enableHighAccuracy: true,
+        maximumAge: 2000,
+      });
+    }
+
+    // Unlock GPS follow when user pans manually
+    map.on('dragstart', () => {
+      gpsLocked = false;
+      gpsBtn.classList.remove('active');
+    });
+  </script>
+</body>
+</html>
